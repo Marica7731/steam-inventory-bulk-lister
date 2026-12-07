@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam 市场批量改价助手
 // @namespace    https://github.com/Marica7731/steam-inventory-bulk-lister
-// @version      1.1.0
+// @version      1.2.0
 // @description  筛选自己的 Steam 市场卖单，预览目标价格后逐笔原地改价。
 // @license      MIT
 // @homepageURL  https://github.com/Marica7731/steam-inventory-bulk-lister
@@ -20,15 +20,16 @@
     const itemMatch = location.pathname.match(/^\/market\/listings\/(\d+)\/([^/]+)/);
     const item = itemMatch ? { app: Number(itemMatch[1]), hash: decodeURIComponent(itemMatch[2]) } : null;
     const delayKey = 'steam-market-bulk-repricer-delay';
+    const undercutKey = 'steam-market-bulk-repricer-undercut';
     const defaultDelay = 1500;
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const format = amount => (amount / 100).toFixed(2);
     const checkedFlag = value => value === true || value === 1 || value === '1';
 
-    function parsePrice(value) {
+    function parsePrice(value, allowZero = false) {
         const parts = value.trim().match(/^(\d+)(?:[.,](\d{1,2}))?$/);
         const amount = parts && Number(parts[1]) * 100 + Number((parts[2] || '').padEnd(2, '0'));
-        if (!Number.isSafeInteger(amount) || amount < 1 || amount > 2147483647) {
+        if (!Number.isSafeInteger(amount) || amount < (allowZero ? 0 : 1) || amount > 2147483647) {
             throw new Error('请输入有效的单件价格，最多两位小数。');
         }
         return amount;
@@ -237,129 +238,85 @@
         return node;
     }
 
+    // The panel, pricing area and progress markup come from Uione's Bulk Uplist (MIT).
     const host = element('div');
     document.body.append(host);
     const root = host.attachShadow({ mode: 'open' });
-    // Panel styles adapted from Uione's Steam Inventory Bulk Uplist (MIT).
-    root.append(element('style', [
-        '.sbl-panel { position: fixed; right: 16px; bottom: 16px; width: 475px; max-width: calc(100vw - 32px); max-height: 82vh; display: flex; flex-direction: column; background: #1b2838; color: #c7d5e0; border: 1px solid #2a475e; border-radius: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.6); font: 12.5px/1.4 "Motiva Sans", Arial, sans-serif; z-index: 2147483000; }',
-        '.sbl-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #171a21; border-bottom: 1px solid #2a475e; border-radius: 5px 5px 0 0; cursor: move; user-select: none; }',
-        '.sbl-head b { flex: 1; font-size: 13px; color: #fff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-        '.sbl-min { background: none; border: none; color: #8f98a0; cursor: pointer; font-size: 16px; padding: 0 4px; line-height: 1; }',
-        '.sbl-min:hover { color: #fff; }',
-        '.sbl-body { padding: 10px; overflow: hidden; display: flex; flex-direction: column; gap: 8px; flex: 1; }',
-        '.sbl-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }',
-        '.sbl-input, .sbl-select { background: #101822; border: 1px solid #2a475e; color: #c7d5e0; border-radius: 3px; padding: 5px 7px; font-size: 12px; box-sizing: border-box; }',
-        '.sbl-input:focus, .sbl-select:focus { outline: none; border-color: #66c0f4; }',
-        '.sbl-grow { flex: 1; min-width: 120px; }',
-        '.sbl-btn { padding: 6px 10px; border: none; border-radius: 3px; cursor: pointer; background: #2a475e; color: #c7d5e0; font-size: 12px; font-weight: 600; }',
-        '.sbl-btn:hover:not(:disabled) { background: #39688c; color: #fff; }',
-        '.sbl-btn:disabled { opacity: .45; cursor: not-allowed; }',
-        '.sbl-btn.sbl-go { background: #5c7e10; color: #fff; flex: 1; }',
-        '.sbl-btn.sbl-go:hover:not(:disabled) { background: #6f9612; }',
-        '.sbl-btn.sbl-stop { background: #933; color: #fff; }',
-        '.sbl-btn.sbl-stop:hover:not(:disabled) { background: #b44; }',
-        '.sbl-btn.sbl-sm { padding: 4px 8px; font-size: 11px; }',
-        '.sbl-list { flex: 1; min-height: 120px; max-height: 235px; overflow: auto; border: 1px solid #2a475e; border-radius: 3px; background: #131c27; }',
-        '.sbl-price-box { background: #141e2a; border: 1px solid #253b4f; border-radius: 4px; padding: 7px 8px; display: flex; flex-direction: column; gap: 6px; }',
-        '.sbl-hint { font-size: 11px; color: #8f98a0; }',
-        '.sbl-bar { height: 4px; background: #2a475e; border-radius: 2px; overflow: hidden; }',
-        '.sbl-bar i { display: block; height: 100%; background: #5c7e10; width: 0; transition: width .2s; }',
-        '.sbl-log { max-height: 115px; overflow: auto; background: #101822; border-radius: 3px; padding: 5px 7px; font: 11px/1.45 Consolas, monospace; color: #8f98a0; }',
-        '.sbl-log div { white-space: pre-wrap; word-break: break-word; }',
-        '.sbl-log .sbl-e { color: #e08a8a; }',
-        '.sbl-log .sbl-w { color: #e0c98a; }',
-        '.sbl-log .sbl-s { color: #a5d16a; }',
-        '.sbl-foot { padding: 5px 10px; border-top: 1px solid #2a475e; font-size: 11px; color: #6f7c87; display: flex; justify-content: space-between; }',
-        ':host{all:initial;color-scheme:dark}',
-        '[hidden]{display:none!important}',
-        '.sbl-panel{width:640px;bottom:58px;box-sizing:border-box;overflow:hidden}',
-        '.sbl-head{cursor:default}',
-        '.sbl-head h2{flex:1;font-size:13px;font-weight:600;color:#fff;margin:0}',
-        '.sbl-body{min-height:0;overflow:auto}',
-        '.sbl-list{flex:none;max-height:33vh;min-height:0}',
-        '.launcher{position:fixed;right:16px;bottom:16px;z-index:2147483000;font-family:Arial,sans-serif}',
-        '.amount{width:96px}',
-        '.status{margin:0;overflow-wrap:anywhere}',
-        '.sbl-hint{color:#a9bac8}',
-        '.sbl-foot{color:#a9bac8;font-variant-numeric:tabular-nums}',
-        '.sbl-log{max-height:84px}',
-        '.sbl-bar{height:6px;flex:none}',
-        'table{width:100%;border-collapse:collapse;text-align:left;font-size:12px}',
-        'th,td{padding:5px 7px;border-bottom:1px solid #1e2d3d}',
-        'th{position:sticky;top:0;background:#23384c}',
-        'td:nth-child(n+3){font-variant-numeric:tabular-nums;overflow-wrap:anywhere}',
-        'a{color:#66c0f4}',
-        'input[type=checkbox]{accent-color:#66c0f4}'
-    ].join('\n')));
+    root.append(element('style', ".sbl-panel {\n    position: fixed; right: 16px; bottom: 16px; width: 475px; max-width: calc(100vw - 32px); max-height: 82vh;\n    display: flex; flex-direction: column; background: #1b2838; color: #c7d5e0;\n    border: 1px solid #2a475e; border-radius: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.6);\n    font: 12.5px/1.4 \"Motiva Sans\", Arial, sans-serif; z-index: 2147483000;\n}\n.sbl-panel.sbl-collapsed .sbl-body, .sbl-panel.sbl-collapsed .sbl-foot { display: none; }\n.sbl-head {\n    display: flex; align-items: center; gap: 6px; padding: 8px 10px;\n    background: #171a21; border-bottom: 1px solid #2a475e; border-radius: 5px 5px 0 0;\n    cursor: move; user-select: none;\n}\n.sbl-head b { flex: 1; font-size: 13px; color: #fff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.sbl-lang {\n    background: #101822; border: 1px solid #3c5d78; color: #c7d5e0;\n    border-radius: 3px; padding: 2px 4px; font-size: 11px; cursor: pointer;\n}\n.sbl-pill {\n    padding: 3px 8px; border-radius: 3px; border: 1px solid #3c5d78;\n    background: #23384c; color: #c7d5e0; cursor: pointer; font-size: 11px; font-weight: 600;\n}\n.sbl-pill.sbl-on { background: #4c6b22; border-color: #77a832; color: #fff; }\n.sbl-min {\n    background: none; border: none; color: #8f98a0; cursor: pointer;\n    font-size: 16px; padding: 0 4px; line-height: 1;\n}\n.sbl-min:hover { color: #fff; }\n\n.sbl-body { padding: 10px; overflow: hidden; display: flex; flex-direction: column; gap: 8px; flex: 1; }\n.sbl-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }\n.sbl-input, .sbl-select {\n    background: #101822; border: 1px solid #2a475e; color: #c7d5e0;\n    border-radius: 3px; padding: 5px 7px; font-size: 12px; box-sizing: border-box;\n}\n.sbl-input:focus, .sbl-select:focus { outline: none; border-color: #66c0f4; }\n.sbl-grow { flex: 1; min-width: 120px; }\n\n.sbl-btn {\n    padding: 6px 10px; border: none; border-radius: 3px; cursor: pointer;\n    background: #2a475e; color: #c7d5e0; font-size: 12px; font-weight: 600;\n}\n.sbl-btn:hover:not(:disabled) { background: #39688c; color: #fff; }\n.sbl-btn:disabled { opacity: .45; cursor: not-allowed; }\n.sbl-btn.sbl-go { background: #5c7e10; color: #fff; flex: 1; }\n.sbl-btn.sbl-go:hover:not(:disabled) { background: #6f9612; }\n.sbl-btn.sbl-stop { background: #933; color: #fff; }\n.sbl-btn.sbl-stop:hover:not(:disabled) { background: #b44; }\n.sbl-btn.sbl-sm { padding: 4px 8px; font-size: 11px; }\n\n.sbl-list {\n    flex: 1; min-height: 120px; max-height: 235px; overflow: auto;\n    border: 1px solid #2a475e; border-radius: 3px; background: #131c27;\n}\n.sbl-group-row, .sbl-asset-row {\n    display: flex; align-items: center; gap: 5px; padding: 4px 7px;\n    border-bottom: 1px solid #1e2d3d; font-size: 12px;\n}\n.sbl-asset-row { padding-left: 26px; background: #0f161f; font-size: 11px; color: #9db0c0; }\n.sbl-group-row:last-child, .sbl-asset-row:last-child { border-bottom: none; }\n.sbl-exp {\n    width: 16px; padding: 0; background: none; border: none; color: #8f98a0;\n    cursor: pointer; font-size: 11px; text-align: center;\n}\n.sbl-exp:hover { color: #fff; }\n.sbl-nm { flex: 1; min-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.sbl-tag-listed {\n    padding: 1px 5px; border-radius: 2px; background: #7a5818; color: #f6d58e;\n    font-size: 10px; font-weight: 700; flex-shrink: 0;\n}\n.sbl-qty {\n    width: 42px; padding: 2px 3px; text-align: center; font-size: 11px;\n    background: #101822; border: 1px solid #2a475e; color: #c7d5e0; border-radius: 3px;\n}\n.sbl-cnt { font-size: 11px; color: #8f98a0; font-variant-numeric: tabular-nums; min-width: 30px; text-align: right; }\n.sbl-row-mode {\n    background: #101822; border: 1px solid #2a475e; color: #c7d5e0; border-radius: 3px;\n    padding: 2px 3px; font-size: 11px; max-width: 82px;\n}\n.sbl-row-mode.sbl-overridden { border-color: #66c0f4; color: #fff; }\n.sbl-row-price {\n    width: 58px; padding: 2px 4px; font-size: 11px; background: #101822;\n    border: 1px solid #2a475e; color: #c7d5e0; border-radius: 3px;\n}\n.sbl-row-price.sbl-bad { border-color: #c94a4a; }\n\n.sbl-price-box {\n    background: #141e2a; border: 1px solid #253b4f; border-radius: 4px;\n    padding: 7px 8px; display: flex; flex-direction: column; gap: 6px;\n}\n.sbl-hint { font-size: 11px; color: #8f98a0; }\n.sbl-bar { height: 4px; background: #2a475e; border-radius: 2px; overflow: hidden; }\n.sbl-bar i { display: block; height: 100%; background: #5c7e10; width: 0; transition: width .2s; }\n.sbl-log {\n    max-height: 115px; overflow: auto; background: #101822; border-radius: 3px;\n    padding: 5px 7px; font: 11px/1.45 Consolas, monospace; color: #8f98a0;\n}\n.sbl-log div { white-space: pre-wrap; word-break: break-word; }\n.sbl-log .sbl-e { color: #e08a8a; }\n.sbl-log .sbl-w { color: #e0c98a; }\n.sbl-log .sbl-s { color: #a5d16a; }\n.sbl-foot {\n    padding: 5px 10px; border-top: 1px solid #2a475e; font-size: 11px;\n    color: #6f7c87; display: flex; justify-content: space-between;\n}\n\n:host { all: initial; color-scheme: dark; }\n[hidden] { display: none !important; }\n.sbl-panel { width: 540px; bottom: 54px; box-sizing: border-box; }\n.sbl-body { min-height: 0; overflow: auto; }\n.sbl-list { flex: none; min-height: 0; max-height: 38vh; }\n.sbl-group-row { align-items: flex-start; }\n.sbl-asset-row { align-items: center; flex-wrap: wrap; }\n.sbl-panel a { color: #66c0f4; }\n.sbl-hint,.sbl-foot { color: #a9bac8; }\n.sbl-bar { flex: none; height: 6px; }\n.sbl-amount { width: 86px; }\n.sbl-list .result { color: #a5d16a; }\n.launcher { position: fixed; bottom: 16px; right: 16px; z-index: 2147483000; }"));
     const launcher = element('button', '批量改价', { class: 'launcher sbl-btn sbl-go', 'aria-expanded': 'false' });
     const panel = element('section', '', { class: 'sbl-panel', hidden: '', 'aria-label': 'Steam 市场批量改价' });
+    panel.innerHTML = "\n                <div class=\"sbl-head\">\n                    <b id=\"sbl-title\"></b>\n                    <button type=\"button\" class=\"sbl-btn sbl-sm\" id=\"sbl-load-all\">读取全部在售</button><a id=\"sbl-open-all\" href=\"/market/activelistings\">全部在售挂单</a>\n                    <button type=\"button\" class=\"sbl-min\" id=\"sbl-collapse\" aria-label=\"收起\">&#8211;</button>\n                </div>\n                <div class=\"sbl-body\">\n                    <div class=\"sbl-row\">\n                        <input type=\"text\" class=\"sbl-input sbl-grow\" id=\"sbl-search\" placeholder=\"搜索物品名称\" aria-label=\"搜索物品名称\">\n                        <select class=\"sbl-select\" id=\"sbl-filter\" aria-label=\"筛选挂单\">\n                            <option value=\"all\" id=\"sbl-opt-all\">全部挂单</option>\n                            <option value=\"duplicates\" id=\"sbl-opt-dups\">仅同类多笔</option>\n                            <option value=\"selected\" id=\"sbl-opt-sel\">仅已勾选</option>\n                        </select>\n                        <button type=\"button\" class=\"sbl-btn sbl-sm\" id=\"sbl-reload\">刷新</button>\n                    </div>\n                    <div class=\"sbl-row\">\n                        <button type=\"button\" class=\"sbl-btn sbl-sm\" id=\"sbl-select-filtered\">勾选筛选结果</button>\n                        <button type=\"button\" class=\"sbl-btn sbl-sm\" id=\"sbl-select-dups\">勾选重复挂单</button>\n                        <button type=\"button\" class=\"sbl-btn sbl-sm\" id=\"sbl-clear\">清空</button>\n                        <span class=\"sbl-hint\" id=\"sbl-grid-tip\" style=\"margin-left:auto;\"></span>\n                    </div>\n                    <div class=\"sbl-list\" id=\"sbl-list\"></div>\n                    <div class=\"sbl-price-box\">\n                        <div class=\"sbl-row\">\n                            <label class=\"sbl-hint\" id=\"sbl-pricing-lbl\" for=\"sbl-mode\">定价方式</label>\n                            <select class=\"sbl-select sbl-grow\" id=\"sbl-mode\">\n                                <option value=\"undercut\" id=\"sbl-mode-undercut\">低于最低卖单（压价）</option>\n                                <option value=\"match\" id=\"sbl-mode-match\">匹配最低卖单</option>\n                                <option value=\"instant\" id=\"sbl-mode-instant\">匹配最高求购（秒卖）</option>\n                                <option value=\"custom\" id=\"sbl-mode-custom\">自定义价格</option>\n                            </select>\n                            <label class=\"sbl-hint\" id=\"sbl-delay-lbl\" for=\"sbl-delay\">间隔</label>\n                            <input type=\"number\" class=\"sbl-input\" id=\"sbl-delay\" min=\"0\" max=\"600000\" step=\"1\" style=\"width:64px\">\n                            <span class=\"sbl-hint\" id=\"sbl-ms-unit\">ms</span>\n                        </div>\n                        <div class=\"sbl-row\" id=\"sbl-mode-params\">\n                            <label id=\"sbl-undercut-label\" class=\"sbl-hint\">压价金额 <input id=\"sbl-undercut\" class=\"sbl-input sbl-amount\" inputmode=\"decimal\" value=\"0.01\"></label>\n                            <select id=\"sbl-price-side\" class=\"sbl-select\" aria-label=\"自定义价格口径\">\n                                <option value=\"buyer\">买方支付</option><option value=\"seller\">您将收到</option>\n                            </select>\n                            <input id=\"sbl-price-amount\" class=\"sbl-input sbl-amount\" inputmode=\"decimal\" placeholder=\"单件价格\" aria-label=\"自定义单件价格\">\n                            <span id=\"sbl-mode-help\" class=\"sbl-hint\"></span>\n                        </div>\n                    </div>\n                    <div class=\"sbl-row\">\n                        <button type=\"button\" class=\"sbl-btn\" id=\"sbl-preview\">预览</button><button type=\"button\" class=\"sbl-btn sbl-go\" id=\"sbl-uplist\">确认改价</button>\n                        <button type=\"button\" class=\"sbl-btn sbl-stop\" id=\"sbl-stop\" disabled>停止批次</button>\n                    </div>\n                    <div class=\"sbl-bar\" role=\"progressbar\" hidden><i id=\"sbl-bar-fill\"></i></div>\n                    <div class=\"sbl-hint\" id=\"sbl-message\" role=\"status\"></div><div class=\"sbl-log\" id=\"sbl-log\" aria-label=\"逐笔改价结果\" hidden></div>\n                </div>\n                <div class=\"sbl-foot\">\n                    <span id=\"sbl-status\"></span>\n                    <span id=\"sbl-progress\"></span>\n                </div>\n            ";
     root.append(launcher, panel);
-
-    const heading = element('div', '', { class: 'sbl-head' });
-    const close = element('button', '−', { class: 'sbl-min', 'aria-label': '收起' });
-    heading.append(element('h2', item ? '当前商品 · 批量改价' : '在售挂单 · 批量改价'), close);
-    const tools = element('div', '', { class: 'sbl-row' });
-    const search = element('input', '', { class: 'sbl-input sbl-grow', type: 'search', placeholder: '按物品名称筛选', 'aria-label': '按物品名称筛选' });
-    const choose = element('button', '勾选筛选结果', { class: 'sbl-btn sbl-sm' });
-    const clear = element('button', '清空选择', { class: 'sbl-btn sbl-sm' });
-    const reload = element('button', '刷新挂单', { class: 'sbl-btn sbl-sm' });
-    const all = element('button', '读取全部在售', { class: 'sbl-btn sbl-sm' });
-    tools.append(search, choose, clear, reload);
-    if (!item) tools.append(all);
-    else tools.append(element('a', '全部在售挂单', { href: '/market/activelistings' }));
-
-    const settings = element('div', '', { class: 'sbl-row' });
-    const mode = element('select', '', { class: 'sbl-select sbl-grow', 'aria-label': '定价方式' });
-    for (const [value, label] of [
-        ['buyer', '自定义 · 买方支付'], ['seller', '自定义 · 您将收到'],
-        ['match', '跟价 · 当前最低售价'], ['undercut', '压价 · 当前最低售价减一档'], ['instant', '秒卖 · 当前最高求购价']
-    ]) mode.append(element('option', label, { value }));
-    const amount = element('input', '', { class: 'sbl-input amount', inputmode: 'decimal', placeholder: '单件价格', 'aria-label': '单件价格' });
-    const intervalLabel = element('label', '间隔 ms ');
-    const interval = element('input', '', { class: 'sbl-input amount', type: 'number', min: '0', max: '600000', step: '1' });
+    const q = id => panel.querySelector('#sbl-' + id);
+    q('title').textContent = item ? '当前商品 · 批量改价' : '在售挂单 · 批量改价';
+    q('open-all').hidden = !item;
+    const close = q('collapse');
+    const search = q('search');
+    const filter = q('filter');
+    const choose = q('select-filtered');
+    const chooseDuplicates = q('select-dups');
+    const clear = q('clear');
+    const reload = q('reload');
+    const all = q('load-all');
+    all.hidden = Boolean(item);
+    const mode = q('mode');
+    const undercutLabel = q('undercut-label');
+    const undercut = q('undercut');
+    const priceSide = q('price-side');
+    const amount = q('price-amount');
+    const interval = q('delay');
     interval.value = localStorage.getItem(delayKey) || String(defaultDelay);
-    intervalLabel.append(interval);
-    const preview = element('button', '预览', { class: 'sbl-btn' });
-    const apply = element('button', '确认改价', { class: 'sbl-btn sbl-go' });
-    const cancel = element('button', '停止批次', { class: 'sbl-btn sbl-stop' });
-    cancel.disabled = true;
-    intervalLabel.className = 'sbl-hint';
-    settings.append(mode, amount, intervalLabel);
-    const actions = element('div', '', { class: 'sbl-row' });
-    actions.append(preview, apply, cancel);
+    undercut.value = localStorage.getItem(undercutKey) || '0.01';
+    const preview = q('preview');
+    const apply = q('uplist');
+    const cancel = q('stop');
+    const status = q('message');
+    const modeHelp = q('mode-help');
+    const list = q('list');
+    const bar = panel.querySelector('.sbl-bar');
+    const barFill = q('bar-fill');
+    const log = q('log');
+    const selectionCount = q('status');
+    const progressText = q('progress');
+    const expanded = new Set();
+    let anchor = '';
 
-    const modeHelp = element('p', '', { class: 'status sbl-hint' });
     const modeDescriptions = {
-        buyer: '输入每件物品的「买方支付」金额，预览会显示扣除手续费后您将收到的金额。',
-        seller: '输入每件物品的「您将收到」金额，预览会显示加上手续费后买方支付的金额。',
-        match: '参考市场所有在售挂单中的当前最低售价，按「买方支付」金额计算。',
-        undercut: '从当前最低售价减去一个 Steam 价格步长。步长为 0.01 时，就是减 0.01。',
-        instant: '参考买家当前出的最高求购价。确认更改价格后可能立即成交。'
+        undercut: '从当前最低卖单的「买方支付」价格减去你填的金额。',
+        match: '参考当前市场最低卖单的「买方支付」价格。',
+        instant: '参考当前最高求购价。确认改价后可能立即成交。',
+        custom: '选择 Steam 的「买方支付」或「您将收到」，填写单件价格。'
     };
-    const status = element('p', '', { class: 'status', role: 'status' });
-    const list = element('div', '', { class: 'sbl-list' });
-    const table = element('table');
-    const header = element('tr');
-    for (const label of ['勾选', '物品（数量）', '当前 · 买方支付 / 您将收到', '预览 · 买方支付 / 您将收到，或改价结果']) header.append(element('th', label, { scope: 'col' }));
-    const thead = element('thead');
-    thead.append(header);
-    const body = element('tbody');
-    table.append(thead, body);
-    list.append(table);
-    const bar = element('div', '', { class: 'sbl-bar', role: 'progressbar', hidden: '', 'aria-label': '批次进度' });
-    const barFill = element('i');
-    bar.append(barFill);
-    const log = element('div', '', { class: 'sbl-log', hidden: '', 'aria-label': '逐笔改价结果' });
-    const footer = element('footer', '', { class: 'sbl-foot' });
-    const selectionCount = element('span');
-    const progressText = element('span');
-    footer.append(selectionCount, progressText);
-    const priceBox = element('div', '', { class: 'sbl-price-box' });
-    priceBox.append(settings, modeHelp);
-    const content = element('div', '', { class: 'sbl-body' });
-    content.append(tools, list, priceBox, actions, bar, status, log);
-    panel.append(heading, content, footer);
+    function makeDraggable(panel, handle) {
+        let sx = 0, sy = 0, ox = 0, oy = 0, dragging = false;
+        handle.addEventListener('mousedown', (e) => {
+            if (e.target.tagName === 'BUTTON' || e.target.tagName === 'SELECT') {
+                return;
+            }
+            dragging = true;
+            const r = panel.getBoundingClientRect();
+            sx = e.clientX;
+            sy = e.clientY;
+            ox = r.left;
+            oy = r.top;
+            panel.style.right = 'auto';
+            panel.style.bottom = 'auto';
+            panel.style.left = `${ox}px`;
+            panel.style.top = `${oy}px`;
+            e.preventDefault();
+        });
+        document.addEventListener('mousemove', (e) => {
+            if (!dragging) {
+                return;
+            }
+            panel.style.left = `${Math.max(0, ox + e.clientX - sx)}px`;
+            panel.style.top = `${Math.max(0, oy + e.clientY - sy)}px`;
+        });
+        document.addEventListener('mouseup', () => {
+            dragging = false;
+        });
+    }
+    makeDraggable(panel, panel.querySelector('.sbl-head'));
 
     function showProgress(phase, done, total) {
         bar.hidden = total === 0;
@@ -382,49 +339,126 @@
         return !row.pending && row.readyAt <= Math.floor(Date.now() / 1000) && !outcomes.has(row.id);
     }
 
+    function groupKey(row) {
+        return row.hash ? JSON.stringify([row.app, row.hash, row.currency]) : row.id;
+    }
+
+    function duplicateKeys() {
+        const seen = new Set();
+        const duplicates = new Set();
+        for (const row of rows.values()) {
+            const key = groupKey(row);
+            if (seen.has(key)) duplicates.add(key);
+            seen.add(key);
+        }
+        return duplicates;
+    }
+
     function visibleRows() {
-        const filter = search.value.trim().toLocaleLowerCase();
-        return [...rows.values()].filter(row => (row.name + ' ' + row.id).toLocaleLowerCase().includes(filter));
+        const term = search.value.trim().toLocaleLowerCase();
+        const duplicates = filter.value === 'duplicates' ? duplicateKeys() : null;
+        return [...rows.values()].filter(row => (row.name + ' ' + row.id).toLocaleLowerCase().includes(term)
+            && (!duplicates || duplicates.has(groupKey(row)))
+            && (filter.value !== 'selected' || selected.has(row.id)));
     }
 
     function controls() {
-        for (const control of [choose, clear, reload, all, mode, amount, interval]) control.disabled = busy;
+        for (const control of [choose, chooseDuplicates, clear, reload, all, mode, undercut, priceSide, amount, interval]) {
+            control.disabled = busy;
+        }
         preview.disabled = busy || selected.size === 0;
-        apply.disabled = busy || !plan.some(entry => !entry.skip);
-        apply.textContent = plan.length ? '确认改价 (' + plan.filter(entry => !entry.skip).length + ')' : '确认改价';
-        amount.hidden = !['buyer', 'seller'].includes(mode.value);
+        const ready = plan.filter(entry => !entry.skip).length;
+        apply.disabled = busy || ready === 0;
+        apply.textContent = ready ? '确认改价 (' + ready + ')' : '确认改价';
+        undercutLabel.hidden = mode.value !== 'undercut';
+        amount.hidden = priceSide.hidden = mode.value !== 'custom';
         modeHelp.textContent = modeDescriptions[mode.value] || '';
     }
 
-    function render() {
-        const planned = new Map(plan.map(entry => [entry.row.id, entry]));
-        const fragment = document.createDocumentFragment();
-        for (const row of visibleRows()) {
-            const tr = element('tr');
-            const pick = element('input', '', { type: 'checkbox', 'aria-label': '勾选 ' + row.name });
-            pick.checked = selected.has(row.id);
-            pick.disabled = busy || !isSelectable(row);
-            pick.onchange = () => {
-                if (pick.checked) selected.add(row.id);
-                else selected.delete(row.id);
-                resetPreview();
-            };
-            const cell = element('td');
-            cell.append(pick);
-            const proposed = planned.get(row.id);
-            const result = outcomes.get(row.id) || (row.pending ? '已有待确认的改价' :
-                row.readyAt > Math.floor(Date.now() / 1000) ? 'Steam 冷却中' : '');
-            const next = proposed?.skip || (proposed && (format(proposed.buyer) + ' / ' + format(proposed.net)));
-            tr.append(cell, element('td', row.name + ' ×' + row.quantity),
-                element('td', (row.buyer == null ? '—' : format(row.buyer)) + ' / ' + format(row.seller)),
-                element('td', result || next || ''));
-            fragment.append(tr);
+    function pickRow(event, row, visible) {
+        const start = anchor ? visible.findIndex(entry => entry.id === anchor) : -1;
+        const finish = visible.indexOf(row);
+        const range = event.shiftKey && start >= 0 ? visible.slice(Math.min(start, finish), Math.max(start, finish) + 1) : [row];
+        for (const entry of range) {
+            if (!isSelectable(entry)) continue;
+            if (event.currentTarget.checked) selected.add(entry.id);
+            else selected.delete(entry.id);
         }
-        body.replaceChildren(fragment);
-        selectionCount.textContent = '已勾选 ' + selected.size + ' 笔 · 已读取 ' + rows.size + ' 笔';
-        controls();
+        anchor = row.id;
+        resetPreview();
     }
 
+    function render() {
+        const visible = visibleRows();
+        const groups = new Map();
+        for (const row of visible) {
+            const key = groupKey(row);
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(row);
+        }
+        const planned = new Map(plan.map(entry => [entry.row.id, entry]));
+        const fragment = document.createDocumentFragment();
+        for (const [key, group] of groups) {
+            const first = group[0];
+            const groupRow = element('div', '', { class: 'sbl-group-row' });
+            const toggle = element('button', expanded.has(key) ? '▾' : '▸', {
+                type: 'button', class: 'sbl-exp', 'aria-label': '展开 ' + first.name,
+                'aria-expanded': String(expanded.has(key))
+            });
+            toggle.onclick = () => {
+                if (expanded.has(key)) expanded.delete(key);
+                else expanded.add(key);
+                render();
+            };
+            const available = group.filter(isSelectable);
+            const picked = group.filter(row => selected.has(row.id)).length;
+            const groupPick = element('input', '', { type: 'checkbox', 'aria-label': '勾选 ' + first.name + ' 的挂单' });
+            groupPick.checked = picked > 0 && picked === available.length;
+            groupPick.indeterminate = picked > 0 && !groupPick.checked;
+            groupPick.disabled = busy || available.length === 0;
+            groupPick.onclick = event => {
+                if (group.length === 1) {
+                    pickRow(event, first, visible);
+                    return;
+                }
+                for (const row of available) {
+                    if (groupPick.checked) selected.add(row.id);
+                    else selected.delete(row.id);
+                }
+                anchor = first.id;
+                resetPreview();
+            };
+            const previewCount = group.filter(row => planned.has(row.id) || outcomes.has(row.id)).length;
+            groupRow.append(toggle, groupPick, element('span', first.name, { class: 'sbl-nm', title: first.name }),
+                element('span', picked + ' / ' + group.length + ' 笔', { class: 'sbl-cnt' }));
+            fragment.append(groupRow);
+            if (!expanded.has(key) && group.length > 1 && !previewCount) continue;
+            for (const row of group) {
+                const entry = element('div', '', { class: 'sbl-asset-row' });
+                if (group.length > 1) {
+                    const pick = element('input', '', { type: 'checkbox', 'aria-label': '勾选挂单 ' + row.id });
+                    pick.checked = selected.has(row.id);
+                    pick.disabled = busy || !isSelectable(row);
+                    pick.onclick = event => pickRow(event, row, visible);
+                    entry.append(pick);
+                }
+                const result = outcomes.get(row.id) || (row.pending ? '已有待确认的改价' :
+                    row.readyAt > Date.now() / 1000 ? 'Steam 冷却中' : '');
+                const next = planned.get(row.id);
+                const current = (row.buyer == null ? '—' : format(row.buyer)) + ' / ' + format(row.seller);
+                entry.append(element('span', '单件 ' + current + ' ×' + row.quantity));
+                if (result || next) {
+                    const text = result || next.skip || ('→ ' + format(next.buyer) + ' / ' + format(next.net));
+                    entry.append(element('span', text, { class: result || next.skip ? 'sbl-hint' : 'result' }));
+                }
+                fragment.append(entry);
+            }
+        }
+        if (!visible.length) fragment.append(element('div', '当前没有符合筛选条件的挂单。', { class: 'sbl-asset-row' }));
+        list.replaceChildren(fragment);
+        selectionCount.textContent = '已勾选 ' + selected.size + ' 笔 · 价格为买方支付 / 您将收到';
+        controls();
+    }
     function resetPreview() {
         plan = [];
         showProgress('', 0, 0);
@@ -494,16 +528,36 @@
     close.onclick = () => { panel.hidden = true; launcher.setAttribute('aria-expanded', 'false'); launcher.focus(); };
     reload.onclick = () => load(true);
     all.onclick = () => load(false, true);
-    search.oninput = render;
+    search.oninput = filter.onchange = render;
+    chooseDuplicates.onclick = () => {
+        const seen = new Set();
+        for (const row of visibleRows()) {
+            if (!isSelectable(row)) continue;
+            const key = groupKey(row);
+            if (seen.has(key)) selected.add(row.id);
+            else seen.add(key);
+        }
+        resetPreview();
+    };
     choose.onclick = () => { for (const row of visibleRows()) if (isSelectable(row)) selected.add(row.id); resetPreview(); };
     clear.onclick = () => { selected.clear(); resetPreview(); };
-    mode.onchange = amount.oninput = interval.oninput = resetPreview;
+    mode.onchange = priceSide.onchange = amount.oninput = undercut.oninput = interval.oninput = resetPreview;
+    undercut.onchange = () => {
+        try {
+            const amount = parsePrice(undercut.value, true);
+            undercut.value = format(amount);
+            localStorage.setItem(undercutKey, undercut.value);
+        } catch (error) {
+            status.textContent = error.message;
+        }
+    };
     interval.onchange = () => { try { getInterval(); } catch (error) { status.textContent = error.message; } };
 
     preview.onclick = () => run(async () => {
         plan = [];
-        const kind = mode.value;
-        const custom = ['buyer', 'seller'].includes(kind) ? parsePrice(amount.value) : null;
+        const kind = mode.value === 'custom' ? priceSide.value : mode.value;
+        const custom = mode.value === 'custom' ? parsePrice(amount.value) : null;
+        const discount = kind === 'undercut' ? parsePrice(undercut.value, true) : 0;
         const pace = makePacer(getInterval());
         const toPreview = [...selected].map(id => rows.get(id)).filter(isSelectable);
         const total = toPreview.length;
@@ -552,7 +606,7 @@
                         proposals.push({ row, skip: '当前没有相应报价' });
                         continue;
                     }
-                    target = quote - (kind === 'undercut' ? prices.step : 0);
+                    target = quote - discount;
                 }
                 try {
                     const net = kind === 'seller' ? prices.roundSeller(target) : prices.sellerAtMost(target);
