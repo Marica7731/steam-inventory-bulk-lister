@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam 市场批量改价助手
 // @namespace    https://github.com/Marica7731/steam-inventory-bulk-lister
-// @version      1.0.1
+// @version      1.0.2
 // @description  筛选自己的 Steam 市场卖单，预览目标价格后逐笔原地改价。
 // @license      MIT
 // @homepageURL  https://github.com/Marica7731/steam-inventory-bulk-lister
@@ -292,7 +292,7 @@
     const modeDescriptions = {
         buyer: '输入每件物品的「买方支付」金额，预览会显示扣除手续费后您将收到的金额。',
         seller: '输入每件物品的「您将收到」金额，预览会显示加上手续费后买方支付的金额。',
-        match: '参考其他在售挂单中当前最低的售价，按「买方支付」金额计算。',
+        match: '参考市场所有在售挂单中的当前最低售价，按「买方支付」金额计算。',
         undercut: '从当前最低售价减去一个 Steam 价格步长。步长为 0.01 时，就是减 0.01。',
         instant: '参考买家当前出的最高求购价。确认更改价格后可能立即成交。'
     };
@@ -490,7 +490,7 @@
         const lower = ready.filter(entry => entry.net < entry.row.seller).length;
         status.textContent = '预览完成，可改 ' + ready.length + ' 笔，跳过 ' + (plan.length - ready.length) + ' 笔。' +
             (lower ? '其中 ' + lower + ' 笔降价，Steam 可能要求确认。' : '') +
-            (kind === 'instant' && ready.length ? ' 最高求购价是买家已经挂出的出价。确认更改价格后可能立即成交。' : '');
+            (ready.length ? ' 如果新售价等于或低于最高求购价，可能立即成交。' : '');
     });
 
     cancel.onclick = () => {
