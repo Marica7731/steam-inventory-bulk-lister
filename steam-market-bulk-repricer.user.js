@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam 市场批量改价助手
 // @namespace    https://github.com/Marica7731/steam-inventory-bulk-lister
-// @version      1.0.0
+// @version      1.0.1
 // @description  筛选自己的 Steam 市场卖单，预览目标价格后逐笔原地改价。
 // @license      MIT
 // @homepageURL  https://github.com/Marica7731/steam-inventory-bulk-lister
@@ -190,7 +190,7 @@
             return sum + (cap > 0 ? Math.min(fee, cap) : fee);
         }, 0);
         function sellerAtMost(target) {
-            if (buyerPrice(floor) > target) throw new Error('买家价低于该币种的最低可挂价。');
+            if (buyerPrice(floor) > target) throw new Error('买方支付金额低于该币种的最低可挂价。');
             let low = Math.floor(floor / step);
             let high = Math.floor(target / step);
             while (low < high) {
@@ -274,8 +274,8 @@
     const settings = element('div', '', { class: 'row' });
     const mode = element('select', '', { 'aria-label': '定价方式' });
     for (const [value, label] of [
-        ['buyer', '统一买家价'], ['seller', '统一到手价'],
-        ['match', '贴最低卖价'], ['undercut', '低于最低卖价一档'], ['instant', '按最高买单']
+        ['buyer', '自定义 · 买方支付'], ['seller', '自定义 · 您将收到'],
+        ['match', '跟价 · 当前最低售价'], ['undercut', '压价 · 当前最低售价减一档'], ['instant', '秒卖 · 当前最高求购价']
     ]) mode.append(element('option', label, { value }));
     const amount = element('input', '', { class: 'amount', inputmode: 'decimal', placeholder: '单件价格', 'aria-label': '单件价格' });
     const intervalLabel = element('label', '间隔 ms ');
@@ -288,17 +288,25 @@
     cancel.disabled = true;
     settings.append(mode, amount, intervalLabel, preview, apply, cancel);
 
+    const modeHelp = element('p', '', { class: 'status muted' });
+    const modeDescriptions = {
+        buyer: '输入每件物品的「买方支付」金额，预览会显示扣除手续费后您将收到的金额。',
+        seller: '输入每件物品的「您将收到」金额，预览会显示加上手续费后买方支付的金额。',
+        match: '参考其他在售挂单中当前最低的售价，按「买方支付」金额计算。',
+        undercut: '从当前最低售价减去一个 Steam 价格步长。步长为 0.01 时，就是减 0.01。',
+        instant: '参考买家当前出的最高求购价。确认更改价格后可能立即成交。'
+    };
     const status = element('p', '', { class: 'status', role: 'status' });
     const list = element('div', '', { class: 'list' });
     const table = element('table');
     const header = element('tr');
-    for (const label of ['勾选', '物品（数量）', '当前买家价 / 到手', '预览或结果']) header.append(element('th', label, { scope: 'col' }));
+    for (const label of ['勾选', '物品（数量）', '当前 · 买方支付 / 您将收到', '预览 · 买方支付 / 您将收到，或改价结果']) header.append(element('th', label, { scope: 'col' }));
     const thead = element('thead');
     thead.append(header);
     const body = element('tbody');
     table.append(thead, body);
     list.append(table);
-    panel.append(heading, tools, settings, status, list);
+    panel.append(heading, tools, settings, modeHelp, status, list);
 
     function isSelectable(row) {
         return !row.pending && row.readyAt <= Math.floor(Date.now() / 1000) && !outcomes.has(row.id);
@@ -315,6 +323,7 @@
         apply.disabled = busy || !plan.some(entry => !entry.skip);
         apply.textContent = plan.length ? '确认改价 (' + plan.filter(entry => !entry.skip).length + ')' : '确认改价';
         amount.hidden = !['buyer', 'seller'].includes(mode.value);
+        modeHelp.textContent = modeDescriptions[mode.value] || '';
     }
 
     function render() {
@@ -447,7 +456,7 @@
             let target = custom;
             if (target == null) {
                 if (!row.hash) {
-                    proposals.push({ row, skip: '缺少物品市场名称，可使用固定价' });
+                    proposals.push({ row, skip: '缺少物品市场名称，可使用自定义价格' });
                     continue;
                 }
                 const key = JSON.stringify([row.app, row.hash]);
@@ -481,7 +490,7 @@
         const lower = ready.filter(entry => entry.net < entry.row.seller).length;
         status.textContent = '预览完成，可改 ' + ready.length + ' 笔，跳过 ' + (plan.length - ready.length) + ' 笔。' +
             (lower ? '其中 ' + lower + ' 笔降价，Steam 可能要求确认。' : '') +
-            (kind === 'instant' && ready.length ? ' 到达最高买单的价格可能立即成交。' : '');
+            (kind === 'instant' && ready.length ? ' 最高求购价是买家已经挂出的出价。确认更改价格后可能立即成交。' : '');
     });
 
     cancel.onclick = () => {
