@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Steam 市场批量改价助手
 // @namespace    https://github.com/Marica7731/steam-inventory-bulk-lister
-// @version      1.0.2
+// @version      1.1.0
 // @description  筛选自己的 Steam 市场卖单，预览目标价格后逐笔原地改价。
 // @license      MIT
 // @homepageURL  https://github.com/Marica7731/steam-inventory-bulk-lister
@@ -240,55 +240,96 @@
     const host = element('div');
     document.body.append(host);
     const root = host.attachShadow({ mode: 'open' });
+    // Panel styles adapted from Uione's Steam Inventory Bulk Uplist (MIT).
     root.append(element('style', [
-        ':host{all:initial;color-scheme:dark;font:14px system-ui,sans-serif}',
-        'button,input,select{font:inherit;color:#e5f1fa;background:#26384b;border:1px solid #52728c;border-radius:5px;padding:6px 9px;box-sizing:border-box}',
-        'button{cursor:pointer} button:disabled{cursor:default;opacity:.5} button.primary{background:#2376a2}',
-        '.launcher{position:fixed;z-index:10001;right:18px;bottom:18px;box-shadow:0 3px 18px #0009}',
-        '.panel{position:fixed;z-index:10002;right:18px;bottom:58px;width:min(780px,calc(100vw - 36px));max-height:86vh;overflow:auto;',
-        'box-sizing:border-box;padding:15px;background:#1b2838;color:#c7d5e0;border:1px solid #52728c;border-radius:8px;box-shadow:0 10px 40px #000a}',
-        '[hidden]{display:none!important} h2{font-size:18px;margin:0;color:#f3f8ff} .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}',
-        '.heading{justify-content:space-between} .grow{flex:1;min-width:160px} .amount{width:112px}',
-        '.list{max-height:40vh;overflow:auto;border:1px solid #38546a} table{width:100%;border-collapse:collapse;text-align:left}',
-        'th,td{padding:7px 8px;border-bottom:1px solid #38546a} th{position:sticky;top:0;background:#23374b}',
-        'td:nth-child(n+3){font-variant-numeric:tabular-nums} a{color:#a1dafa} .status{min-height:1.4em;margin:0 0 8px;overflow-wrap:anywhere}',
-        'input[type=checkbox]{accent-color:#63b6e3} .muted{color:#afc5d7}'
-    ].join('')));
-    const launcher = element('button', '批量改价', { class: 'launcher primary', 'aria-expanded': 'false' });
-    const panel = element('section', '', { class: 'panel', hidden: '', 'aria-label': 'Steam 市场批量改价' });
+        '.sbl-panel { position: fixed; right: 16px; bottom: 16px; width: 475px; max-width: calc(100vw - 32px); max-height: 82vh; display: flex; flex-direction: column; background: #1b2838; color: #c7d5e0; border: 1px solid #2a475e; border-radius: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.6); font: 12.5px/1.4 "Motiva Sans", Arial, sans-serif; z-index: 2147483000; }',
+        '.sbl-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #171a21; border-bottom: 1px solid #2a475e; border-radius: 5px 5px 0 0; cursor: move; user-select: none; }',
+        '.sbl-head b { flex: 1; font-size: 13px; color: #fff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+        '.sbl-min { background: none; border: none; color: #8f98a0; cursor: pointer; font-size: 16px; padding: 0 4px; line-height: 1; }',
+        '.sbl-min:hover { color: #fff; }',
+        '.sbl-body { padding: 10px; overflow: hidden; display: flex; flex-direction: column; gap: 8px; flex: 1; }',
+        '.sbl-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }',
+        '.sbl-input, .sbl-select { background: #101822; border: 1px solid #2a475e; color: #c7d5e0; border-radius: 3px; padding: 5px 7px; font-size: 12px; box-sizing: border-box; }',
+        '.sbl-input:focus, .sbl-select:focus { outline: none; border-color: #66c0f4; }',
+        '.sbl-grow { flex: 1; min-width: 120px; }',
+        '.sbl-btn { padding: 6px 10px; border: none; border-radius: 3px; cursor: pointer; background: #2a475e; color: #c7d5e0; font-size: 12px; font-weight: 600; }',
+        '.sbl-btn:hover:not(:disabled) { background: #39688c; color: #fff; }',
+        '.sbl-btn:disabled { opacity: .45; cursor: not-allowed; }',
+        '.sbl-btn.sbl-go { background: #5c7e10; color: #fff; flex: 1; }',
+        '.sbl-btn.sbl-go:hover:not(:disabled) { background: #6f9612; }',
+        '.sbl-btn.sbl-stop { background: #933; color: #fff; }',
+        '.sbl-btn.sbl-stop:hover:not(:disabled) { background: #b44; }',
+        '.sbl-btn.sbl-sm { padding: 4px 8px; font-size: 11px; }',
+        '.sbl-list { flex: 1; min-height: 120px; max-height: 235px; overflow: auto; border: 1px solid #2a475e; border-radius: 3px; background: #131c27; }',
+        '.sbl-price-box { background: #141e2a; border: 1px solid #253b4f; border-radius: 4px; padding: 7px 8px; display: flex; flex-direction: column; gap: 6px; }',
+        '.sbl-hint { font-size: 11px; color: #8f98a0; }',
+        '.sbl-bar { height: 4px; background: #2a475e; border-radius: 2px; overflow: hidden; }',
+        '.sbl-bar i { display: block; height: 100%; background: #5c7e10; width: 0; transition: width .2s; }',
+        '.sbl-log { max-height: 115px; overflow: auto; background: #101822; border-radius: 3px; padding: 5px 7px; font: 11px/1.45 Consolas, monospace; color: #8f98a0; }',
+        '.sbl-log div { white-space: pre-wrap; word-break: break-word; }',
+        '.sbl-log .sbl-e { color: #e08a8a; }',
+        '.sbl-log .sbl-w { color: #e0c98a; }',
+        '.sbl-log .sbl-s { color: #a5d16a; }',
+        '.sbl-foot { padding: 5px 10px; border-top: 1px solid #2a475e; font-size: 11px; color: #6f7c87; display: flex; justify-content: space-between; }',
+        ':host{all:initial;color-scheme:dark}',
+        '[hidden]{display:none!important}',
+        '.sbl-panel{width:640px;bottom:58px;box-sizing:border-box;overflow:hidden}',
+        '.sbl-head{cursor:default}',
+        '.sbl-head h2{flex:1;font-size:13px;font-weight:600;color:#fff;margin:0}',
+        '.sbl-body{min-height:0;overflow:auto}',
+        '.sbl-list{flex:none;max-height:33vh;min-height:0}',
+        '.launcher{position:fixed;right:16px;bottom:16px;z-index:2147483000;font-family:Arial,sans-serif}',
+        '.amount{width:96px}',
+        '.status{margin:0;overflow-wrap:anywhere}',
+        '.sbl-hint{color:#a9bac8}',
+        '.sbl-foot{color:#a9bac8;font-variant-numeric:tabular-nums}',
+        '.sbl-log{max-height:84px}',
+        '.sbl-bar{height:6px;flex:none}',
+        'table{width:100%;border-collapse:collapse;text-align:left;font-size:12px}',
+        'th,td{padding:5px 7px;border-bottom:1px solid #1e2d3d}',
+        'th{position:sticky;top:0;background:#23384c}',
+        'td:nth-child(n+3){font-variant-numeric:tabular-nums;overflow-wrap:anywhere}',
+        'a{color:#66c0f4}',
+        'input[type=checkbox]{accent-color:#66c0f4}'
+    ].join('\n')));
+    const launcher = element('button', '批量改价', { class: 'launcher sbl-btn sbl-go', 'aria-expanded': 'false' });
+    const panel = element('section', '', { class: 'sbl-panel', hidden: '', 'aria-label': 'Steam 市场批量改价' });
     root.append(launcher, panel);
 
-    const heading = element('div', '', { class: 'row heading' });
-    const close = element('button', '收起');
+    const heading = element('div', '', { class: 'sbl-head' });
+    const close = element('button', '−', { class: 'sbl-min', 'aria-label': '收起' });
     heading.append(element('h2', item ? '当前商品 · 批量改价' : '在售挂单 · 批量改价'), close);
-    const tools = element('div', '', { class: 'row' });
-    const search = element('input', '', { class: 'grow', type: 'search', placeholder: '按物品名称筛选', 'aria-label': '按物品名称筛选' });
-    const choose = element('button', '勾选筛选结果');
-    const clear = element('button', '清空选择');
-    const reload = element('button', '刷新挂单');
-    const all = element('button', '读取全部在售');
+    const tools = element('div', '', { class: 'sbl-row' });
+    const search = element('input', '', { class: 'sbl-input sbl-grow', type: 'search', placeholder: '按物品名称筛选', 'aria-label': '按物品名称筛选' });
+    const choose = element('button', '勾选筛选结果', { class: 'sbl-btn sbl-sm' });
+    const clear = element('button', '清空选择', { class: 'sbl-btn sbl-sm' });
+    const reload = element('button', '刷新挂单', { class: 'sbl-btn sbl-sm' });
+    const all = element('button', '读取全部在售', { class: 'sbl-btn sbl-sm' });
     tools.append(search, choose, clear, reload);
     if (!item) tools.append(all);
     else tools.append(element('a', '全部在售挂单', { href: '/market/activelistings' }));
 
-    const settings = element('div', '', { class: 'row' });
-    const mode = element('select', '', { 'aria-label': '定价方式' });
+    const settings = element('div', '', { class: 'sbl-row' });
+    const mode = element('select', '', { class: 'sbl-select sbl-grow', 'aria-label': '定价方式' });
     for (const [value, label] of [
         ['buyer', '自定义 · 买方支付'], ['seller', '自定义 · 您将收到'],
         ['match', '跟价 · 当前最低售价'], ['undercut', '压价 · 当前最低售价减一档'], ['instant', '秒卖 · 当前最高求购价']
     ]) mode.append(element('option', label, { value }));
-    const amount = element('input', '', { class: 'amount', inputmode: 'decimal', placeholder: '单件价格', 'aria-label': '单件价格' });
+    const amount = element('input', '', { class: 'sbl-input amount', inputmode: 'decimal', placeholder: '单件价格', 'aria-label': '单件价格' });
     const intervalLabel = element('label', '间隔 ms ');
-    const interval = element('input', '', { class: 'amount', type: 'number', min: '0', max: '600000', step: '1' });
+    const interval = element('input', '', { class: 'sbl-input amount', type: 'number', min: '0', max: '600000', step: '1' });
     interval.value = localStorage.getItem(delayKey) || String(defaultDelay);
     intervalLabel.append(interval);
-    const preview = element('button', '预览');
-    const apply = element('button', '确认改价', { class: 'primary' });
-    const cancel = element('button', '停止批次');
+    const preview = element('button', '预览', { class: 'sbl-btn' });
+    const apply = element('button', '确认改价', { class: 'sbl-btn sbl-go' });
+    const cancel = element('button', '停止批次', { class: 'sbl-btn sbl-stop' });
     cancel.disabled = true;
-    settings.append(mode, amount, intervalLabel, preview, apply, cancel);
+    intervalLabel.className = 'sbl-hint';
+    settings.append(mode, amount, intervalLabel);
+    const actions = element('div', '', { class: 'sbl-row' });
+    actions.append(preview, apply, cancel);
 
-    const modeHelp = element('p', '', { class: 'status muted' });
+    const modeHelp = element('p', '', { class: 'status sbl-hint' });
     const modeDescriptions = {
         buyer: '输入每件物品的「买方支付」金额，预览会显示扣除手续费后您将收到的金额。',
         seller: '输入每件物品的「您将收到」金额，预览会显示加上手续费后买方支付的金额。',
@@ -297,7 +338,7 @@
         instant: '参考买家当前出的最高求购价。确认更改价格后可能立即成交。'
     };
     const status = element('p', '', { class: 'status', role: 'status' });
-    const list = element('div', '', { class: 'list' });
+    const list = element('div', '', { class: 'sbl-list' });
     const table = element('table');
     const header = element('tr');
     for (const label of ['勾选', '物品（数量）', '当前 · 买方支付 / 您将收到', '预览 · 买方支付 / 您将收到，或改价结果']) header.append(element('th', label, { scope: 'col' }));
@@ -306,7 +347,36 @@
     const body = element('tbody');
     table.append(thead, body);
     list.append(table);
-    panel.append(heading, tools, settings, modeHelp, status, list);
+    const bar = element('div', '', { class: 'sbl-bar', role: 'progressbar', hidden: '', 'aria-label': '批次进度' });
+    const barFill = element('i');
+    bar.append(barFill);
+    const log = element('div', '', { class: 'sbl-log', hidden: '', 'aria-label': '逐笔改价结果' });
+    const footer = element('footer', '', { class: 'sbl-foot' });
+    const selectionCount = element('span');
+    const progressText = element('span');
+    footer.append(selectionCount, progressText);
+    const priceBox = element('div', '', { class: 'sbl-price-box' });
+    priceBox.append(settings, modeHelp);
+    const content = element('div', '', { class: 'sbl-body' });
+    content.append(tools, list, priceBox, actions, bar, status, log);
+    panel.append(heading, content, footer);
+
+    function showProgress(phase, done, total) {
+        bar.hidden = total === 0;
+        barFill.style.width = total > 0 ? Math.min(100, done / total * 100) + '%' : '0';
+        bar.setAttribute('aria-label', phase || '批次进度');
+        bar.setAttribute('aria-valuemin', '0');
+        bar.setAttribute('aria-valuemax', String(total));
+        bar.setAttribute('aria-valuenow', String(done));
+        progressText.textContent = total > 0 ? phase + ' ' + done + ' / ' + total : '';
+    }
+
+    function logResult(row, result) {
+        log.hidden = false;
+        const tone = result.changed ? 'sbl-s' : result.confirmation ? 'sbl-w' : 'sbl-e';
+        log.append(element('div', row.name + ' · ' + result.label, { class: tone }));
+        log.scrollTop = log.scrollHeight;
+    }
 
     function isSelectable(row) {
         return !row.pending && row.readyAt <= Math.floor(Date.now() / 1000) && !outcomes.has(row.id);
@@ -351,12 +421,14 @@
             fragment.append(tr);
         }
         body.replaceChildren(fragment);
+        selectionCount.textContent = '已勾选 ' + selected.size + ' 笔 · 已读取 ' + rows.size + ' 笔';
         controls();
     }
 
     function resetPreview() {
         plan = [];
-        status.textContent = '已勾选 ' + selected.size + ' 笔，共读取 ' + rows.size + ' 笔。价格均按单件显示。';
+        showProgress('', 0, 0);
+        status.textContent = '价格均按单件显示。';
         render();
     }
 
@@ -403,6 +475,8 @@
             if (!item && (full || !found.size)) found = await loadAccountListings(owner, makePacer(getInterval()));
             if (item && !source) throw new Error('当前商品的挂单数据还未加载，请刷新重试。');
 
+            log.replaceChildren();
+            log.hidden = true;
             rows = found;
             selected.clear();
             outcomes.clear();
@@ -431,6 +505,9 @@
         const kind = mode.value;
         const custom = ['buyer', 'seller'].includes(kind) ? parsePrice(amount.value) : null;
         const pace = makePacer(getInterval());
+        const toPreview = [...selected].map(id => rows.get(id)).filter(isSelectable);
+        const total = toPreview.length;
+        showProgress('预览', 0, total);
         status.textContent = '正在读取钱包、手续费及所需行情…';
         await pace();
         const billing = await request('/market/actions', 'QueryUserBillingInfo');
@@ -440,49 +517,51 @@
         const feeByApp = new Map();
         const pricesByItem = new Map();
         const proposals = [];
-        for (const id of selected) {
-            const row = rows.get(id);
-            if (!isSelectable(row)) continue;
-            if (row.currency % 1000 !== walletCurrency) {
-                proposals.push({ row, skip: '挂单币种和当前钱包币种不同' });
-                continue;
-            }
-            if (!feeByApp.has(row.app)) {
-                await pace();
-                const fees = await request('/market/actions', 'QueryFeeStructure', [row.app, walletCurrency]);
-                feeByApp.set(row.app, pricing(wallet, fees));
-            }
-            const prices = feeByApp.get(row.app);
-            let target = custom;
-            if (target == null) {
-                if (!row.hash) {
-                    proposals.push({ row, skip: '缺少物品市场名称，可使用自定义价格' });
-                    continue;
-                }
-                const key = JSON.stringify([row.app, row.hash]);
-                if (!pricesByItem.has(key)) {
-                    await pace();
-                    const result = await request('/market/orderbook', 'Load', [row.app, row.hash]);
-                    if (!checkedFlag(result.success) || !result.data) throw new Error('Steam 未能返回有效的市场行情。');
-                    pricesByItem.set(key, result.data);
-                }
-                const market = pricesByItem.get(key);
-                if (Number(market.eCurrency) !== walletCurrency) {
-                    proposals.push({ row, skip: '行情币种和当前钱包币种不同' });
-                    continue;
-                }
-                const quote = Number(kind === 'instant' ? market.amtMaxBuyOrder : market.amtMinSellOrder);
-                if (!Number.isSafeInteger(quote) || quote < 1) {
-                    proposals.push({ row, skip: '当前没有相应报价' });
-                    continue;
-                }
-                target = quote - (kind === 'undercut' ? prices.step : 0);
-            }
+        for (const row of toPreview) {
             try {
-                const net = kind === 'seller' ? prices.roundSeller(target) : prices.sellerAtMost(target);
-                proposals.push({ row, net, buyer: prices.buyerPrice(net), skip: net === row.seller ? '价格相同' : '' });
-            } catch (error) {
-                proposals.push({ row, skip: error.message });
+                if (row.currency % 1000 !== walletCurrency) {
+                    proposals.push({ row, skip: '挂单币种和当前钱包币种不同' });
+                    continue;
+                }
+                if (!feeByApp.has(row.app)) {
+                    await pace();
+                    const fees = await request('/market/actions', 'QueryFeeStructure', [row.app, walletCurrency]);
+                    feeByApp.set(row.app, pricing(wallet, fees));
+                }
+                const prices = feeByApp.get(row.app);
+                let target = custom;
+                if (target == null) {
+                    if (!row.hash) {
+                        proposals.push({ row, skip: '缺少物品市场名称，可使用自定义价格' });
+                        continue;
+                    }
+                    const key = JSON.stringify([row.app, row.hash]);
+                    if (!pricesByItem.has(key)) {
+                        await pace();
+                        const result = await request('/market/orderbook', 'Load', [row.app, row.hash]);
+                        if (!checkedFlag(result.success) || !result.data) throw new Error('Steam 未能返回有效的市场行情。');
+                        pricesByItem.set(key, result.data);
+                    }
+                    const market = pricesByItem.get(key);
+                    if (Number(market.eCurrency) !== walletCurrency) {
+                        proposals.push({ row, skip: '行情币种和当前钱包币种不同' });
+                        continue;
+                    }
+                    const quote = Number(kind === 'instant' ? market.amtMaxBuyOrder : market.amtMinSellOrder);
+                    if (!Number.isSafeInteger(quote) || quote < 1) {
+                        proposals.push({ row, skip: '当前没有相应报价' });
+                        continue;
+                    }
+                    target = quote - (kind === 'undercut' ? prices.step : 0);
+                }
+                try {
+                    const net = kind === 'seller' ? prices.roundSeller(target) : prices.sellerAtMost(target);
+                    proposals.push({ row, net, buyer: prices.buyerPrice(net), skip: net === row.seller ? '价格相同' : '' });
+                } catch (error) {
+                    proposals.push({ row, skip: error.message });
+                }
+            } finally {
+                showProgress('预览', proposals.length, total);
             }
         }
         plan = proposals;
@@ -505,6 +584,9 @@
         const pace = makePacer(getInterval());
         stop = false;
         cancel.disabled = false;
+        log.replaceChildren();
+        log.hidden = true;
+        showProgress('改价', 0, batch.length);
         let processed = 0;
         let changed = 0;
         let confirmations = 0;
@@ -522,6 +604,8 @@
             }
             processed++;
             outcomes.set(row.id, result.label);
+            logResult(row, result);
+            showProgress('改价', processed, batch.length);
             selected.delete(row.id);
             if (result.changed) {
                 changed++;
