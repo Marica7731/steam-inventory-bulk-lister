@@ -6,6 +6,19 @@
 
 <a id="english"></a>
 
+
+## Steam 市场批量改价（此 fork 新增）
+
+[用 Tampermonkey 安装批量改价助手](https://raw.githubusercontent.com/Marica7731/steam-inventory-bulk-lister/main/steam-market-bulk-repricer.user.js)
+
+1. 登录 Steam，打开[在售挂单](https://steamcommunity.com/market/activelistings)或任意市场商品页，点击右下角「批量改价」。
+2. 筛选并勾选卖单。商品页只显示当前商品。要跨多个商品操作，在售挂单页可用「读取全部在售」。
+3. 选择统一买家价、统一到手价、贴最低卖价、低一档或按最高买单。价格按单件显示。预览会显示按 Steam 钱包步长和手续费计算后的买家价与到手价。
+4. 点击「预览」核对价格及数量，再点「确认改价」。请求逐笔发出，间隔默认 **1500 ms**，可调整并保存在当前浏览器。停止批次会保留已提交请求的结果。
+
+脚本通过 Steam 的原地改价功能更新挂单。降价可能触发 Steam 手机或邮件确认，按最高买单定价可能立即成交。遇到 Steam 限流或结果不明时，当前批次停止，挂单状态可在 Steam 页面核对。原有库存批量上架脚本仍可独立安装。
+
+
 ## English
 
 A lightweight, open-source **Tampermonkey / Violentmonkey** userscript for **Steam Community Inventories** that lets you multi-select items directly on the inventory grid or from a searchable checklist and bulk-uplist them onto the Steam Community Market in one go.
